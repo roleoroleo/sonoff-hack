@@ -16,15 +16,15 @@ fi
 tar xvf "${ARCHIVE}"
 
 cd "${BUILD_FOLDER}"
+sed -i '/#elif defined(HAVE_C___ATOMIC)/,/!(defined(__clang__)/ s/!defined(__cplusplus) &&/!defined(__cplusplus) \&\& !defined(NO_STDATOMIC_H) \&\&/' wolfssl/wolfcrypt/wc_port.h
 
 ./autogen.sh
 
 ./configure CC=arm-sonoff-linux-uclibcgnueabi-gcc \
-    CFLAGS="-Os -I${CROSSLINK_BASE}/arm-sonoff-linux-uclibcgnueabi/sysroot/usr/include -L${CROSSLINK_BASE}/arm-sonoff-linux-uclibcgnueabi/sysroot/lib" \
+    CFLAGS="-Os -DNO_STDATOMIC_H -I${CROSSLINK_BASE}/arm-sonoff-linux-uclibcgnueabi/sysroot/usr/include -L${CROSSLINK_BASE}/arm-sonoff-linux-uclibcgnueabi/sysroot/lib"\
     AR=arm-sonoff-linux-uclibcgnueabi-ar \
-    RANLIB=arm-sonoff-linux-uclibcgnueabi-ranlib \
+    --disable-examples \
+    --disable-crypttests \
     --host=arm-sonoff-linux-uclibcgnueabi \
     --prefix=$CPWD/_install \
     || exit 1
-
-cd $CPWD

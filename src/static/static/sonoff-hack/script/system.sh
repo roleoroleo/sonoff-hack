@@ -231,6 +231,16 @@ fi
 # kernel drops the connection: 15 minutes with the default value. With a weak
 # wifi and a client that reconnects, they exhaust the memory. 6 is less than a minute.
 echo 6 > /proc/sys/net/ipv4/tcp_retries2
+# Clients that follow RFC 3986 (GStreamer, UniFi Protect in "Improved" mode) need
+# a slash at the end of Content-Base, otherwise they drop ch0/ch1 from the track
+# url. The replacement must keep the length of the string.
+sed 's|Content-Base: %s|Content-Base:%s/|' /mnt/mtd/ipc/app/rtspd > /tmp/rtspd
+if [ $(cmp -l /mnt/mtd/ipc/app/rtspd /tmp/rtspd 2>&1 | grep -c ^) -eq 3 ]; then
+    chmod 0755 /tmp/rtspd
+    mount --bind /tmp/rtspd /mnt/mtd/ipc/app/rtspd
+else
+    rm -f /tmp/rtspd
+fi
 [ $(ps | grep '/mnt/mtd/ipc/app/rtspd' | grep -v grep | grep -c ^) -eq 0 ] && /mnt/mtd/ipc/app/rtspd &
 touch /mnt/mtd/ipc/cfg/guideRstpd
 

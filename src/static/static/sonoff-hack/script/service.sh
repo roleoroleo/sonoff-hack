@@ -143,29 +143,34 @@ start_onvif()
     if [[ $PTZ_PRESENT -eq 1 ]]; then
         echo "#PTZ" >> $ONVIF_SRVD_CONF
         echo "ptz=1" >> $ONVIF_SRVD_CONF
-        echo "get_position=/mnt/mmc/sonoff-hack/bin/ptz -a get_coord" >> $ONVIF_SRVD_CONF
-        echo "is_moving=echo 0" >> $ONVIF_SRVD_CONF
+        # exec: --request needs the ONVIF server to be the parent process of ptz
+        PTZ="exec $SONOFF_HACK_PREFIX/bin/ptz"
+        PTZ_PRESETS="$PTZ -f $SONOFF_HACK_PREFIX/etc/ptz_presets.conf"
+        echo "get_position=$PTZ -a get_coord" >> $ONVIF_SRVD_CONF
+        if [ -f /proc/fortune ]; then
+            echo "is_moving=exec cut -c8 /proc/fortune" >> $ONVIF_SRVD_CONF
+        else
+            echo "is_moving=echo 0" >> $ONVIF_SRVD_CONF
+        fi
 
         if [ ! -f /tmp/.mirror ]; then
-            echo "move_left=/mnt/mmc/sonoff-hack/bin/ptz -a left" >> $ONVIF_SRVD_CONF
-            echo "move_right=/mnt/mmc/sonoff-hack/bin/ptz -a right" >> $ONVIF_SRVD_CONF
-            echo "move_up=/mnt/mmc/sonoff-hack/bin/ptz -a up" >> $ONVIF_SRVD_CONF
-            echo "move_down=/mnt/mmc/sonoff-hack/bin/ptz -a down" >> $ONVIF_SRVD_CONF
+            PTZ_LEFT=left; PTZ_RIGHT=right; PTZ_UP=up; PTZ_DOWN=down
         else
-            echo "move_left=/mnt/mmc/sonoff-hack/bin/ptz -a right" >> $ONVIF_SRVD_CONF
-            echo "move_right=/mnt/mmc/sonoff-hack/bin/ptz -a left" >> $ONVIF_SRVD_CONF
-            echo "move_up=/mnt/mmc/sonoff-hack/bin/ptz -a down" >> $ONVIF_SRVD_CONF
-            echo "move_down=/mnt/mmc/sonoff-hack/bin/ptz -a up" >> $ONVIF_SRVD_CONF
+            PTZ_LEFT=right; PTZ_RIGHT=left; PTZ_UP=down; PTZ_DOWN=up
         fi
-        echo "move_stop=/mnt/mmc/sonoff-hack/bin/ptz -a stop" >> $ONVIF_SRVD_CONF
-        echo "move_preset=/mnt/mmc/sonoff-hack/bin/ptz -f /mnt/mmc/sonoff-hack/etc/ptz_presets.conf -a go_preset -n %d > /dev/null" >> $ONVIF_SRVD_CONF
-        echo "goto_home_position=/mnt/mmc/sonoff-hack/bin/ptz -f /mnt/mmc/sonoff-hack/etc/ptz_presets.conf -a go_preset -n 0 > /dev/null" >> $ONVIF_SRVD_CONF
-        echo "set_preset=/mnt/mmc/sonoff-hack/bin/ptz -f /mnt/mmc/sonoff-hack/etc/ptz_presets.conf -a set_preset -n %s -e %s" >> $ONVIF_SRVD_CONF
-        echo "set_home_position=/mnt/mmc/sonoff-hack/bin/ptz -f /mnt/mmc/sonoff-hack/etc/ptz_presets.conf -a set_home -e Home" >> $ONVIF_SRVD_CONF
-        echo "remove_preset=/mnt/mmc/sonoff-hack/bin/ptz -f /mnt/mmc/sonoff-hack/etc/ptz_presets.conf -a del_preset -n %d" >> $ONVIF_SRVD_CONF
-        echo "jump_to_abs=/mnt/mmc/sonoff-hack/bin/ptz -a go -X %f -Y %f > /dev/null" >> $ONVIF_SRVD_CONF
-        echo "jump_to_rel=/mnt/mmc/sonoff-hack/bin/ptz -a go_rel -X %f -Y %f > /dev/null" >> $ONVIF_SRVD_CONF
-        echo "get_presets=/mnt/mmc/sonoff-hack/bin/ptz -f /mnt/mmc/sonoff-hack/etc/ptz_presets.conf -a get_presets" >> $ONVIF_SRVD_CONF
+        echo "move_left=$PTZ -r -a $PTZ_LEFT -S %f" >> $ONVIF_SRVD_CONF
+        echo "move_right=$PTZ -r -a $PTZ_RIGHT -S %f" >> $ONVIF_SRVD_CONF
+        echo "move_up=$PTZ -r -a $PTZ_UP -S %f" >> $ONVIF_SRVD_CONF
+        echo "move_down=$PTZ -r -a $PTZ_DOWN -S %f" >> $ONVIF_SRVD_CONF
+        echo "move_stop=$PTZ -r -a stop" >> $ONVIF_SRVD_CONF
+        echo "move_preset=$PTZ_PRESETS -r -a go_preset -n %d > /dev/null" >> $ONVIF_SRVD_CONF
+        echo "goto_home_position=$PTZ_PRESETS -r -a go_preset -n 0 > /dev/null" >> $ONVIF_SRVD_CONF
+        echo "set_preset=$PTZ_PRESETS -a set_preset -n %s -e %s" >> $ONVIF_SRVD_CONF
+        echo "set_home_position=$PTZ_PRESETS -a set_home -e Home" >> $ONVIF_SRVD_CONF
+        echo "remove_preset=$PTZ_PRESETS -a del_preset -n %d" >> $ONVIF_SRVD_CONF
+        echo "jump_to_abs=$PTZ -r -a go -X %f -Y %f > /dev/null" >> $ONVIF_SRVD_CONF
+        echo "jump_to_rel=$PTZ -r -a go_rel -X %f -Y %f > /dev/null" >> $ONVIF_SRVD_CONF
+        echo "get_presets=$PTZ_PRESETS -a get_presets" >> $ONVIF_SRVD_CONF
         echo "" >> $ONVIF_SRVD_CONF
     fi
 

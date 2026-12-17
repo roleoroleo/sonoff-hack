@@ -173,10 +173,21 @@ PTZ_PRESENT=$(cat /proc/modules | grep ptz_drv | grep -c ^)
 if [[ $PTZ_PRESENT -eq 1 ]]; then
     rmmod ptz_drv.ko
     sleep 1
-    insmod /mnt/mtd/ipc//app/drive/ptz_drv.ko factory="Links" AutoRun=1 Horizontal=3500 Vertical=900
-    if [[ $(get_config PTZ_PRESET_BOOT) != "default" ]] ; then
-        (sleep 20 && /mnt/mmc/sonoff-hack/bin/ptz -a go_preset -f $SONOFF_HACK_PREFIX/etc/ptz_presets.conf -n $(get_config PTZ_PRESET_BOOT)) &
-    fi
+    rm -f /tmp/ptz.state
+    # The driver homes by running Horizontal/Vertical steps against the end
+    # stops: they must exceed the mechanical range (about 3770x1400), otherwise
+    # the origin depends on where the camera was pointing at power off.
+    insmod /mnt/mtd/ipc//app/drive/ptz_drv.ko factory="Links" AutoRun=1 Horizontal=4100 Vertical=1500
+    (
+        sleep 20
+        PTZ_BOOT_DONE=0
+        if [[ $(get_config PTZ_PRESET_BOOT) != "default" ]] ; then
+            /mnt/mmc/sonoff-hack/bin/ptz -a go_preset -f $SONOFF_HACK_PREFIX/etc/ptz_presets.conf -n $(get_config PTZ_PRESET_BOOT) && PTZ_BOOT_DONE=1
+        fi
+        if [[ $PTZ_BOOT_DONE -eq 0 ]] ; then
+            /mnt/mmc/sonoff-hack/bin/ptz -a go -x 1750 -y 450
+        fi
+    ) &
 
     ROTATE=$(sqlite3 /mnt/mtd/db/ipcsys.db "select c_param_value from t_sys_param where c_param_name=\"mirror\";")
     if [ "$ROTATE" == "0" ]; then
@@ -223,7 +234,8 @@ if [[ $(get_config HTTPD) == "yes" ]] ; then
     mkdir -p /mnt/mmc/alarm_record
     mkdir -p /mnt/mmc/sonoff-hack/www/alarm_record
     mount --bind /mnt/mmc/alarm_record /mnt/mmc/sonoff-hack/www/alarm_record
-    /mnt/mmc/sonoff-hack/usr/sbin/httpd -p $HTTPD_PORT -h $SONOFF_HACK_PREFIX/www/ -c /tmp/httpd.conf
+    # High priority (inherited by the ONVIF server and ptz): a late PTZ stop overshoots
+    nice -n -10 /mnt/mmc/sonoff-hack/usr/sbin/httpd -p $HTTPD_PORT -h $SONOFF_HACK_PREFIX/www/ -c /tmp/httpd.conf
 fi
 
 if [[ $(get_config TELNETD) == "no" ]] ; then

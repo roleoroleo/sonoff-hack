@@ -146,6 +146,10 @@ start_onvif()
     if [[ $PTZ_PRESENT -eq 1 ]]; then
         echo "#PTZ" >> $ONVIF_SRVD_CONF
         echo "ptz=1" >> $ONVIF_SRVD_CONF
+        # UniFi Protect adds zoom 1 to the absolute moves (home, presets) even if
+        # there is no zoom, and the request is refused when it is out of range
+        echo "zoom=0" >> $ONVIF_SRVD_CONF
+        echo "max_step_z=1" >> $ONVIF_SRVD_CONF
         # exec: --request needs the ONVIF server to be the parent process of ptz
         PTZ="exec $SONOFF_HACK_PREFIX/bin/ptz"
         PTZ_PRESETS="$PTZ -f $SONOFF_HACK_PREFIX/etc/ptz_presets.conf"

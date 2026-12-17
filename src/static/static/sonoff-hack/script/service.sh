@@ -73,11 +73,14 @@ start_rtsp()
         sed -i "s/<VALUE>554<\/VALUE>/<VALUE>$RTSP_PORT<\/VALUE>/g" /mnt/mmc/var/av/xml/av.xml
         mount -o bind,rw /mnt/mmc/var/av/xml/av.xml /mnt/mtd/ipc/app/av.xml
     fi
+    rm -f /tmp/rtsp.disabled
     /mnt/mtd/ipc/app/rtspd >/dev/null &
 }
 
 stop_rtsp()
 {
+    # Keep the watchdog from starting it again
+    touch /tmp/rtsp.disabled
     killall rtspd
     if [[ "$RTSP_PORT" != "554" ]] ; then
         umount /mnt/mtd/ipc/app/av.xml

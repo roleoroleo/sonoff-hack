@@ -227,6 +227,10 @@ else
     umount /mnt/mtd/ipc/app/colink
     rm /tmp/colink
 fi
+# rtspd keeps buffering the stream for the clients that disappeared, until the
+# kernel drops the connection: 15 minutes with the default value. With a weak
+# wifi and a client that reconnects, they exhaust the memory. 6 is less than a minute.
+echo 6 > /proc/sys/net/ipv4/tcp_retries2
 [ $(ps | grep '/mnt/mtd/ipc/app/rtspd' | grep -v grep | grep -c ^) -eq 0 ] && /mnt/mtd/ipc/app/rtspd &
 touch /mnt/mtd/ipc/cfg/guideRstpd
 

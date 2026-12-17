@@ -8,7 +8,7 @@ RUN export DEBIAN_FRONTEND=noninteractive               && \
       bison bisonc++ libbison-dev autoconf autotools-dev   \
       automake libssl-dev zlib1g-dev flex libfl-dev cmake  \
       yui-compressor closure-compiler optipng jpegoptim    \
-      libtidy5deb1 sassc sass-spec libxml2-utils rsync
+      libtidy5deb1 sassc sass-spec libxml2-utils rsync tzdata
 
 WORKDIR /opt
 

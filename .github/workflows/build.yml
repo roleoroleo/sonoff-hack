@@ -14,7 +14,7 @@ jobs:
       - name: Prepare Env
         run: | 
             sudo apt update
-            sudo apt install yui-compressor libxml2-utils flex 
+            sudo apt install yui-compressor libxml2-utils flex tzdata
             wget -q https://github.com/roleoroleo/sonoff-hack/releases/download/toolchain-0.0.1/arm-sonoff-linux-uclibcgnueabi.tgz
             tar xf arm-sonoff-linux-uclibcgnueabi.tgz && rm -rf arm-sonoff-linux-uclibcgnueabi.tgz
             echo "${GITHUB_WORKSPACE}/arm-sonoff-linux-uclibcgnueabi/bin" >> $GITHUB_PATH

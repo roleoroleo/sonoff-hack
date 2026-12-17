@@ -6,3 +6,6 @@ cd $SCRIPT_DIR
 mkdir -p ./_install
 
 rsync -a ./static/* ./_install
+
+mkdir -p ./_install/sonoff-hack/share
+./tz_posix.sh > ./_install/sonoff-hack/share/tz_posix || exit 1

@@ -181,11 +181,13 @@ start_onvif()
     chmod 0600 $ONVIF_SRVD_CONF
     mkdir -p /tmp/onvif_notify_server
     $SONOFF_HACK_PREFIX/bin/onvif_notify_server --conf_file $ONVIF_SRVD_CONF
+    $SONOFF_HACK_PREFIX/bin/onvif_motion > /dev/null 2>&1 &
 }
 
 stop_onvif()
 {
     killall onvif_notify_server
+    killall onvif_motion
 }
 
 start_wsdd()

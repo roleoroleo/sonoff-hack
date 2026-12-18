@@ -1,0 +1,36 @@
+diff --git onvif_simple_server.ori/events_service.c onvif_simple_server/events_service.c
+index 3514e65..8f7f790 100644
+--- onvif_simple_server.ori/events_service.c
++++ onvif_simple_server/events_service.c
+@@ -30,6 +30,9 @@
+ #include "ezxml_wrapper.h"
+ #include "onvif_simple_server.h"
+ 
++/* WS-Addressing reply to a request that carried no MessageID */
++#define WSA_UNSPECIFIED "http://www.w3.org/2005/08/addressing/unspecified"
++
+ extern service_context_t service_ctx;
+ 
+ shm_t *subs_evts;
+@@ -559,9 +562,7 @@ int events_subscribe()
+ 
+     relates_to_uuid = get_element("MessageID", "Header");
+     if (relates_to_uuid == NULL) {
+-        log_error("No MessageID element for Subscribe method");
+-        send_action_failed_fault("events_service", -6);
+-        return -6;
++        relates_to_uuid = WSA_UNSPECIFIED;
+     }
+ 
+     to_iso_date(iso_str, sizeof(iso_str), now);
+@@ -675,9 +676,7 @@ int events_renew()
+     gen_uuid(msg_uuid);
+     relates_to_uuid = get_element("MessageID", "Header");
+     if (relates_to_uuid == NULL) {
+-        log_error("No MessageID element for Renew method");
+-        send_action_failed_fault("events_service", -8);
+-        return -7;
++        relates_to_uuid = WSA_UNSPECIFIED;
+     }
+ 
+     to_iso_date(iso_str, sizeof(iso_str), now);

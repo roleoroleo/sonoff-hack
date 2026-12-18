@@ -80,6 +80,8 @@ if [[ $(get_config SWAP_FILE) == "yes" ]] ; then
             mkswap /mnt/mmc/swapfile
             swapon /mnt/mmc/swapfile
         fi
+        # The swap file is on the SD card: prefer dropping cache to swapping
+        echo 10 > /proc/sys/vm/swappiness
     fi
 fi
 
@@ -297,6 +299,11 @@ fi
 
 # Run rtsp watchdog
 $SONOFF_HACK_PREFIX/script/wd.sh &
+
+# sd_detect is only needed to mount the card at boot. Afterwards it runs sh and
+# cat every second to read /proc/mounts, and its recovery (fsck, remount and, if
+# that fails, formatting the card) cannot work while the hack keeps the card busy.
+killall sd_detect
 
 # Add crontab
 CRONTAB=$(get_config CRONTAB)

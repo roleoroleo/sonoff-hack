@@ -4,7 +4,7 @@ SONOFF_HACK_PREFIX="/mnt/mmc/sonoff-hack"
 
 . $SONOFF_HACK_PREFIX/www/cgi-bin/validate.sh
 
-if ! $(validateQueryString $QUERY_STRING); then
+if ! validateQueryString "$QUERY_STRING"; then
     printf "Content-type: application/json\r\n\r\n"
     printf "{\n"
     printf "\"%s\":\"%s\"\\n" "error" "true"
@@ -15,10 +15,15 @@ fi
 BASE64="no"
 OUTPUT_FILE="none"
 
+# Parameter expansion instead of cut: every fork costs ~0.2 s on a busy camera.
+REST="$QUERY_STRING"
 for I in 1 2
 do
-    CONF="$(echo $QUERY_STRING | cut -d'&' -f$I | cut -d'=' -f1)"
-    VAL="$(echo $QUERY_STRING | cut -d'&' -f$I | cut -d'=' -f2)"
+    PAIR="${REST%%&*}"
+    REST="${REST#*&}"
+    CONF="${PAIR%%=*}"
+    VAL="${PAIR#*=}"
+    VAL="${VAL%%=*}"
 
     if [ "$CONF" == "base64" ] ; then
         if [ "$VAL" == "yes" ] || [ "$VAL" == "no" ] ; then
@@ -30,7 +35,7 @@ do
 done
 
 REDIRECT=""
-if $(validateBaseName $OUTPUT_FILE); then
+if validateBaseName "$OUTPUT_FILE"; then
     if [ "$OUTPUT_FILE" != "none" ]; then
         OUTPUT_DIR=$(cd "$(dirname "/mnt/mmc/sonoff-hack/www/alarm_record/$OUTPUT_FILE")"; pwd)
         OUTPUT_DIR=$(echo "$OUTPUT_DIR" | cut -c1-37)

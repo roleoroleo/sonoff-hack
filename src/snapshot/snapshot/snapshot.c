@@ -27,6 +27,25 @@
 #include <arpa/inet.h>
 #include "snapshot.h"
 
+#define WAIT_STEP_US 20000
+#define WAIT_STEPS 50
+
+static int jpeg_complete(const char *filename)
+{
+    unsigned char tail[2];
+    FILE *fp;
+    int complete = 0;
+
+    fp = fopen(filename, "r");
+    if (fp == NULL)
+        return 0;
+    if ((fseek(fp, -2, SEEK_END) == 0) && (fread(tail, 1, 2, fp) == 2))
+        complete = (tail[0] == 0xFF) && (tail[1] == 0xD9);
+    fclose(fp);
+
+    return complete;
+}
+
 void print_usage(char *progname)
 {
     fprintf(stderr, "\nUsage: %s [-f filename [-d] [-h]\n\n", progname);
@@ -55,6 +74,7 @@ int main(int argc, char **argv)
     char buffer[4096];
     int n_recv;
     size_t n_read;
+    int i;
 
     // Setting default
     tmpnam(filename);
@@ -176,13 +196,10 @@ int main(int argc, char **argv)
 
     if (debug) fprintf(stderr, "Confirmation received (%d bytes packet)\n", n_recv);
 
-    sleep(1);
-
-    fp = fopen(filename, "r");
-    fseek(fp, 0 , SEEK_END);
-    long file_ize = ftell(fp);
-    fclose(fp);
-    if (debug) fprintf(stderr, "File saved: %d bytes\n", file_ize);
+    // avencode normally confirms after the JPEG is written; the wait only covers a late writer.
+    for (i = 0; (i < WAIT_STEPS) && !jpeg_complete(filename); i++)
+        usleep(WAIT_STEP_US);
+    if (debug) fprintf(stderr, "JPEG %s after %d ms\n", (i < WAIT_STEPS) ? "complete" : "incomplete", i * WAIT_STEP_US / 1000);
 
     // Read file and send to stdout
     if (stdout_output == 1) {

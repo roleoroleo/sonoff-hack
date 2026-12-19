@@ -15,7 +15,7 @@
  */
 
 /*
- * Send PTZ commands to /dev/ptz using libptz.so
+ * Send PTZ commands to the motors
  */
 
 #include <stdlib.h>
@@ -28,10 +28,45 @@
 #include <math.h>
 #include "ptz.h"
 #include "config.h"
-#include "libptz.h"
+#include "motor.h"
 
 struct preset presets[PRESET_NUM];
 int debug;
+
+/* ms per step at ONVIF speed 1.0. UniFi Protect always sends 0.5. */
+#define ONVIF_FULL_SPEED_PERIOD 4
+#define ONVIF_MAX_PERIOD        50
+
+static int onvif_to_raw_speed(double onvif_speed)
+{
+    double period = ONVIF_MAX_PERIOD;
+
+    if (onvif_speed > 1.0) onvif_speed = 1.0;
+    if (onvif_speed > (double) ONVIF_FULL_SPEED_PERIOD / ONVIF_MAX_PERIOD)
+        period = ONVIF_FULL_SPEED_PERIOD / onvif_speed;
+    // A raw speed N is a step every N + 1 ms
+    return (int) round(period) - 1;
+}
+
+static int read_position(int *x, int *y)
+{
+    struct motor_position pos;
+
+    if (motor_get_position(&pos) != 0) {
+        fprintf(stderr, "Error reading position\n");
+        return -1;
+    }
+    *x = pos.x;
+    *y = pos.y;
+    return 0;
+}
+
+static int clamp(int value, int min, int max)
+{
+    if (value < min) return min;
+    if (value > max) return max;
+    return value;
+}
 
 void print_usage(char *progname)
 {
@@ -40,7 +75,7 @@ void print_usage(char *progname)
     fprintf(stderr, "\t\tset PTZ action: stop, right, left, down, up, go, go_rel, get_presets, go_preset, set_preset, del_preset, set_home, get_coord\n");
     fprintf(stderr, "\t-t TIME, --time TIME\n");
     fprintf(stderr, "\t\tset action duration in milliseconds (right, left, down and up)\n");
-    fprintf(stderr, "\t\tdefault 500\n");
+    fprintf(stderr, "\t\tdefault: until stop, but no more than %d\n", MOTOR_MOVE_TIMEOUT_MS);
     fprintf(stderr, "\t-x X, --x X\n");
     fprintf(stderr, "\t\tset X coordinate when using GO or GO_REL action\n");
     fprintf(stderr, "\t-y Y, --y Y\n");
@@ -50,8 +85,14 @@ void print_usage(char *progname)
     fprintf(stderr, "\t-Y Y, --Y Y\n");
     fprintf(stderr, "\t\tset Y coordinate (degrees) when using GO or GO_REL action\n");
     fprintf(stderr, "\t-s RATE, --speed-raw RATE\n");
-    fprintf(stderr, "\t\tset movement speed raw rate (0-65535)");
+    fprintf(stderr, "\t\tset movement speed raw rate (0-65535)\n");
     fprintf(stderr, "\t\t0=fastest, higher=slower, default 0\n");
+    fprintf(stderr, "\t-S SPEED, --onvif-speed SPEED\n");
+    fprintf(stderr, "\t\tset movement speed as ONVIF velocity (0.0-1.0)\n");
+    fprintf(stderr, "\t\t1.0=fastest, overrides --speed-raw\n");
+    fprintf(stderr, "\t-r, --request\n");
+    fprintf(stderr, "\t\tthe parent process is serving a single PTZ request: merge its pan and\n");
+    fprintf(stderr, "\t\ttilt commands, and ignore it if a newer request has already been served\n");
     fprintf(stderr, "\t-n NUM, --preset_num NUM\n");
     fprintf(stderr, "\t\tset preset NUM (0-14) when using GO_PRESET, SET_PRESET or DEL_PRESET actions\n");
     fprintf(stderr, "\t\tspecial presets: 10 center\n");
@@ -145,8 +186,6 @@ int ptz_init_config(char *filename)
 
 int ptz_save_config(char *filename)
 {
-    int i;
-
     if (init_config(filename, "w") != 0)
     {
         fprintf(stderr, "Cannot open config file.\n");
@@ -168,14 +207,15 @@ int main(int argc, char **argv)
     char preset_file[1024];
     int preset_num;
     int speed;
+    double onvif_speed;
     int clear;
     int c;
     char desc[256];
     int errno;
     char *endptr;
-    int ptz_arg[8];
     int i;
-    int preset_buffer[10];
+    int ret;
+    int has_x, has_y, has_X, has_Y;
 
     // Setting default
     action = ACTION_NONE;
@@ -187,6 +227,9 @@ int main(int argc, char **argv)
     preset_file[0] = '\0';
     preset_num = -1;
     speed = 0;
+    onvif_speed = -1.0;
+    has_x = has_y = has_X = has_Y = 0;
+    desc[0] = '\0';
     clear = 0;
     debug = 0;
 
@@ -200,6 +243,8 @@ int main(int argc, char **argv)
             {"X",  required_argument, 0, 'X'},
             {"Y",  required_argument, 0, 'Y'},
             {"speed-raw",  required_argument, 0, 's'},
+            {"onvif-speed",  required_argument, 0, 'S'},
+            {"request",  no_argument, 0, 'r'},
             {"preset_file",  required_argument, 0, 'f'},
             {"preset_num",  required_argument, 0, 'n'},
             {"desc",  required_argument, 0, 'e'},
@@ -211,7 +256,7 @@ int main(int argc, char **argv)
         /* getopt_long stores the option index here. */
         int option_index = 0;
 
-        c = getopt_long (argc, argv, "a:t:x:y:X:Y:s:f:n:e:cdh",
+        c = getopt_long (argc, argv, "a:t:x:y:X:Y:s:S:rf:n:e:cdh",
                          long_options, &option_index);
 
         /* Detect the end of the options. */
@@ -286,6 +331,7 @@ int main(int argc, char **argv)
                 print_usage(argv[0]);
                 exit(EXIT_FAILURE);
             }
+            has_x = 1;
             break;
 
         case 'y':
@@ -305,6 +351,7 @@ int main(int argc, char **argv)
                 print_usage(argv[0]);
                 exit(EXIT_FAILURE);
             }
+            has_y = 1;
             break;
 
         case 'X':
@@ -324,6 +371,7 @@ int main(int argc, char **argv)
                 print_usage(argv[0]);
                 exit(EXIT_FAILURE);
             }
+            has_X = 1;
             break;
 
         case 'Y':
@@ -343,6 +391,7 @@ int main(int argc, char **argv)
                 print_usage(argv[0]);
                 exit(EXIT_FAILURE);
             }
+            has_Y = 1;
             break;
 
         case 's':
@@ -362,6 +411,29 @@ int main(int argc, char **argv)
                 print_usage(argv[0]);
                 exit(EXIT_FAILURE);
             }
+            break;
+
+        case 'S':
+            errno = 0;    /* To distinguish success/failure after call */
+            onvif_speed = strtod(optarg, &endptr);
+
+            /* Check for various possible errors */
+            if (errno == ERANGE) {
+                print_usage(argv[0]);
+                exit(EXIT_FAILURE);
+            }
+            if (endptr == optarg) {
+                print_usage(argv[0]);
+                exit(EXIT_FAILURE);
+            }
+            if (onvif_speed < 0.0) {
+                print_usage(argv[0]);
+                exit(EXIT_FAILURE);
+            }
+            break;
+
+        case 'r':
+            motor_use_parent_request();
             break;
 
         case 'f':
@@ -458,36 +530,32 @@ int main(int argc, char **argv)
         return -1;
     }
     // Check coordinates when passed as internal number
-    if ((action == ACTION_GO) && (x != -1) && (y != -1)) {
+    if ((action == ACTION_GO) && has_x && has_y) {
         if ((x < MIN_X) || (x > MAX_X)) {
             fprintf(stderr, "value x is out of range.\n");
             print_usage(argv[0]);
             return -1;
         }
-        if ((action == ACTION_GO) && ((y < MIN_Y) || (y > MAX_Y))) {
+        if ((y < MIN_Y) || (y > MAX_Y)) {
             fprintf(stderr, "value y is out of range.\n");
             print_usage(argv[0]);
             return -1;
         }
     }
+    if (((action == ACTION_GO) || (action == ACTION_GO_REL)) &&
+            !(has_x && has_y) && !(has_X && has_Y)) {
+        fprintf(stderr, "both coordinates must be specified.\n");
+        print_usage(argv[0]);
+        return -1;
+    }
     // End of arguments checks
+
+    // Never leave a process waiting forever: longer than the homing
+    alarm(40);
 
     if (action == ACTION_GET_COORD) {
         double fx, fy;
-        memset(preset_buffer, '\0', sizeof(preset_buffer));
-        if (hw_ptz_pos_read(0, preset_buffer, 0, 0) != 0) {
-            fprintf(stderr, "Error reading position\n");
-            return -2;
-        }
-        x = preset_buffer[3];
-        y = preset_buffer[4];
-
-        if (debug) {
-            fprintf(stderr, "PTZ_POS_READ:\n");
-            for (i = 0; i < sizeof(preset_buffer) / sizeof(int); i++) {
-                fprintf(stderr, "%08x\n", preset_buffer[i]);
-            }
-        }
+        if (read_position(&x, &y) != 0) return -2;
         fprintf(stderr, "Current x  = %d, y  = %d\n", x, y);
         fx = ((double) x) / ((double) MAX_X) * MAX_X_DEG;
         fy = ((double) y) / ((double) MAX_Y) * MAX_Y_DEG;
@@ -507,7 +575,8 @@ int main(int argc, char **argv)
         // Load presets from config file
         ptz_init_config(preset_file);
         for (i = 0; i < PRESET_NUM; i++) {
-            fx = ((double) presets[i].x) * MAX_X_DEG / ((double) MAX_X);
+            // Invert x, as in GET_COORD
+            fx = MAX_X_DEG - ((double) presets[i].x) * MAX_X_DEG / ((double) MAX_X);
             fy = ((double) presets[i].y) * MAX_Y_DEG / ((double) MAX_Y);
             if (strcmp("empty", presets[i].desc) == 0) {
                 fprintf(stdout, "%d=,,\n", i);
@@ -536,18 +605,12 @@ int main(int argc, char **argv)
             }
         }
 
-        memset(preset_buffer, '\0', sizeof(preset_buffer));
         if (clear == 1) {
             x = -1;
             y = -1;
             strcpy(desc, "empty");
         } else {
-            if (hw_ptz_pos_read(0, preset_buffer, 0, 0) != 0) {
-                fprintf(stderr, "Error reading position\n");
-                return -2;
-            }
-            x = preset_buffer[3];
-            y = preset_buffer[4];
+            if (read_position(&x, &y) != 0) return -2;
             if (debug) fprintf(stderr, "Current position: (%d, %d)\n", x, y);
             
             if (x < MIN_X) x = MIN_X;
@@ -590,13 +653,7 @@ int main(int argc, char **argv)
         // Load presets from config file
         ptz_init_config(preset_file);
 
-        memset(preset_buffer, '\0', sizeof(preset_buffer));
-        if (hw_ptz_pos_read(0, preset_buffer, 0, 0) != 0) {
-            fprintf(stderr, "Error reading position\n");
-            return -2;
-        }
-        x = preset_buffer[3];
-        y = preset_buffer[4];
+        if (read_position(&x, &y) != 0) return -2;
         if (debug) fprintf(stderr, "Current position: (%d, %d)\n", x, y);
 
         if (x < MIN_X) x = MIN_X;
@@ -647,126 +704,65 @@ int main(int argc, char **argv)
             }
         }
         if ((x < 0) || (y < 0)) {
-            if (debug) fprintf(stderr, "Invalid preset: %d\n", preset_num);
-            return 0;
-        } else {
-            if (debug) fprintf(stderr, "Go to preset %d: (%d, %d)\n", preset_num, presets[0].x, presets[0].y);
-        }
-    }
-
-    if ((action == ACTION_GO) && (x != -1) && (y != -1)) {
-        // Do nothing
-    }
-
-    if ((action == ACTION_GO) && (X != -1.0) && (Y != -1.0)) {
-        double fx, fy;
-        int cur_x, cur_y;
-
-        memset(preset_buffer, '\0', sizeof(preset_buffer));
-        if (hw_ptz_pos_read(0, preset_buffer, 0, 0) != 0) {
-            fprintf(stderr, "Error reading position\n");
+            fprintf(stderr, "Invalid preset: %d\n", preset_num);
             return -2;
         }
-        cur_x = preset_buffer[3];
-        cur_y = preset_buffer[4];
-
-        fx = X * (((double) MAX_X) / MAX_X_DEG);
-        x = round(fx);
-        // Invert x otherwise 0 is right and 360 is left
-        x = MAX_X - x;
-        if (x > MAX_X) x = MAX_X;
-        if (x < MIN_X) x = MIN_X;
-        fy = Y * (((double) MAX_Y) / MAX_Y_DEG);
-        y = round(fy);
-        if (y > MAX_Y) y = MAX_Y;
-        if (y < MIN_Y) y = MIN_Y;
-
-        if (debug) fprintf(stderr, "Current x  = %d, y  = %d\n", cur_x, cur_y);
-        if (debug) fprintf(stderr, "Command xr = %d, yr = %d\n", x, y);
+        if (debug) fprintf(stderr, "Go to preset %d: (%d, %d)\n", preset_num, x, y);
     }
 
-    if ((action == ACTION_GO_REL) && (x != -1) && (y != -1)) {
+    // Degrees are inverted on x, otherwise 0 is right and 360 is left
+    if ((action == ACTION_GO) && has_X && has_Y) {
+        x = MAX_X - (int) round(X * MAX_X / MAX_X_DEG);
+        y = (int) round(Y * MAX_Y / MAX_Y_DEG);
+    }
+
+    if (action == ACTION_GO_REL) {
         int cur_x, cur_y;
-        int fin_x, fin_y;
 
-        memset(preset_buffer, '\0', sizeof(preset_buffer));
-        if (hw_ptz_pos_read(0, preset_buffer, 0, 0) != 0) {
-            fprintf(stderr, "Error reading position\n");
-            return -2;
+        if (has_X && has_Y) {
+            x = -(int) round(X * MAX_X / MAX_X_DEG);
+            y = (int) round(Y * MAX_Y / MAX_Y_DEG);
         }
-        cur_x = preset_buffer[3];
-        cur_y = preset_buffer[4];
-
-        fin_x = cur_x + x;
-        if (fin_x > MAX_X) fin_x = MAX_X;
-        if (fin_x < MIN_X) fin_x = MIN_X;
-        fin_y = cur_y + y;
-        if (fin_y > MAX_Y) fin_y = MAX_Y;
-        if (fin_y < MIN_Y) fin_y = MIN_Y;
-        x = fin_x;
-        y = fin_y;
-
+        if (read_position(&cur_x, &cur_y) != 0) return -2;
         if (debug) fprintf(stderr, "Current x  = %d, y  = %d\n", cur_x, cur_y);
-        if (debug) fprintf(stderr, "Command xr = %d, yr = %d\n", x, y);
+        x += cur_x;
+        y += cur_y;
     }
 
-    if ((action == ACTION_GO_REL) && (X != -1) && (Y != -1)) {
-        double fx, fy;
-        int cur_x, cur_y;
-        int dx, dy;
-        int fin_x, fin_y;
-
-        memset(preset_buffer, '\0', sizeof(preset_buffer));
-        if (hw_ptz_pos_read(0, preset_buffer, 0, 0) != 0) {
-            fprintf(stderr, "Error reading position\n");
-            return -2;
-        }
-        cur_x = preset_buffer[3];
-        cur_y = preset_buffer[4];
-
-        fx = X * (((double) MAX_X) / MAX_X_DEG);
-        dx = round(fx);
-        // Invert x otherwise 0 is right and 360 is left
-        dx = -dx;
-        fy = Y * (((double) MAX_Y) / MAX_Y_DEG);
-        dy = round(fy);
-
-        fin_x = cur_x + dx;
-        if (fin_x > MAX_X) fin_x = MAX_X;
-        if (fin_x < MIN_X) fin_x = MIN_X;
-        fin_y = cur_y + dy;
-        if (fin_y > MAX_Y) fin_y = MAX_Y;
-        if (fin_y < MIN_Y) fin_y = MIN_Y;
-        x = fin_x;
-        y = fin_y;
-
-        if (debug) fprintf(stderr, "Current x  = %d, y  = %d\n", cur_x, cur_y);
-        if (debug) fprintf(stderr, "Command xr = %d, yr = %d\n", x, y);
+    if (onvif_speed >= 0.0) {
+        speed = onvif_to_raw_speed(onvif_speed);
+        if (debug) fprintf(stderr, "ONVIF speed %.2f -> raw speed %d\n", onvif_speed, speed);
     }
 
-    ptz_arg[0] = action % 100;
-    ptz_arg[1] = 0;
-    ptz_arg[2] = speed; // 1, 2 or 3
-    ptz_arg[3] = x; // absolute position x
-    ptz_arg[4] = y; // absolute position y
-    ptz_arg[5] = 0; // ptz crz
-    ptz_arg[6] = 0;
-    ptz_arg[7] = 0;
-    hw_ptz_sendptz(ptz_arg);
-
-
-    if (time != -1) {
-        // Send stop command
-        if ((action == ACTION_RIGHT) || (action == ACTION_LEFT) ||
-                 (action == ACTION_DOWN) || (action == ACTION_UP)) {
-
-            usleep(time * 1000);
-
-            if (debug) fprintf(stderr, "Running stop\n");
-            ptz_arg[0] = ACTION_STOP;
-            hw_ptz_sendptz(ptz_arg);
-        }
+    switch (action) {
+        case ACTION_STOP:
+            ret = motor_stop();
+            break;
+        case ACTION_RIGHT:
+            ret = motor_move(-1, 0, speed, time);
+            break;
+        case ACTION_LEFT:
+            ret = motor_move(1, 0, speed, time);
+            break;
+        case ACTION_DOWN:
+            ret = motor_move(0, -1, speed, time);
+            break;
+        case ACTION_UP:
+            ret = motor_move(0, 1, speed, time);
+            break;
+        case ACTION_GO:
+        case ACTION_GO_REL:
+        case ACTION_GO_PRESET:
+            x = clamp(x, MIN_X, MAX_X);
+            y = clamp(y, MIN_Y, MAX_Y);
+            if (debug) fprintf(stderr, "Go to x = %d, y = %d\n", x, y);
+            ret = motor_goto(x, y, speed);
+            break;
+        default:
+            ret = 0;
     }
 
-    return 0;
+    if (ret == MOTOR_HOMING) fprintf(stderr, "Homing in progress\n");
+
+    return (ret == 0) ? 0 : -2;
 }

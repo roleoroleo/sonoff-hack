@@ -1,0 +1,4 @@
+# Ignore the install dir
+_install/
+onvif_motion/onvif_motion
+onvif_motion/*.o

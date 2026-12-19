@@ -50,8 +50,6 @@
 #define IPC_CMD                  "/mnt/mmc/sonoff-hack/bin/ipc_cmd"
 #define PTZ_CMD                  "/mnt/mmc/sonoff-hack/bin/ptz"
 
-#define MOTION_ALARM_FILE        "/tmp/onvif_notify_server/motion_alarm"
-
 typedef struct
 {
     char    *mqtt_prefix;

@@ -174,17 +174,20 @@ start_onvif()
     echo "#Event 0" >> $ONVIF_SRVD_CONF
     echo "topic=tns1:VideoSource/MotionAlarm" >> $ONVIF_SRVD_CONF
     echo "source_name=VideoSourceConfigurationToken" >> $ONVIF_SRVD_CONF
+    echo "source_type=tt:ReferenceToken" >> $ONVIF_SRVD_CONF
     echo "source_value=VideoSourceToken" >> $ONVIF_SRVD_CONF
     echo "input_file=/tmp/onvif_notify_server/motion_alarm" >> $ONVIF_SRVD_CONF
 
     chmod 0600 $ONVIF_SRVD_CONF
     mkdir -p /tmp/onvif_notify_server
     $SONOFF_HACK_PREFIX/bin/onvif_notify_server --conf_file $ONVIF_SRVD_CONF
+    $SONOFF_HACK_PREFIX/bin/onvif_motion > /dev/null 2>&1 &
 }
 
 stop_onvif()
 {
     killall onvif_notify_server
+    killall onvif_motion
 }
 
 start_wsdd()

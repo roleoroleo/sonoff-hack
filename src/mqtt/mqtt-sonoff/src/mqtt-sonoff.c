@@ -58,7 +58,6 @@ static void *motion_start_thread()
     long int sz;
     char *bufferImage;
     mqtt_msg_t msg;
-    int fd;
 
     if (debug) fprintf(stderr, "CALLBACK MOTION START\n");
 
@@ -71,13 +70,6 @@ static void *motion_start_thread()
     snprintf(topic, sizeof(topic), "%s/%s", mqtt_sonoff_conf.mqtt_prefix, mqtt_sonoff_conf.topic_motion);
 
     mqtt_send_message(&msg, conf.retain_motion);
-
-    // Create temporary alarm file
-    fd = open(MOTION_ALARM_FILE, O_CREAT | S_IRUSR | S_IWUSR);
-    if (fd == -1) {
-        fprintf(stderr, "Unable to touch file %s\n", MOTION_ALARM_FILE);
-    }
-    close(fd);
 
     if (strlen(mqtt_sonoff_conf.topic_motion_image)) {
         // Ping the broker before snapshot
@@ -142,9 +134,6 @@ static void *motion_start_thread()
     snprintf(topic, sizeof(topic), "%s/%s", mqtt_sonoff_conf.mqtt_prefix, mqtt_sonoff_conf.topic_motion);
 
     mqtt_send_message(&msg, conf.retain_motion);
-
-    // Remove temporary alarm file
-    remove(MOTION_ALARM_FILE);
 
     pthread_exit(NULL);
 }
